@@ -16,7 +16,7 @@ The build tag quoted below is what the running firmware prints in its own log.
 
 | Short name | What | Version read |
 |---|---|---|
-| embassy | `embassy-rs/embassy`, `cyw43/src` | main at `bb6ce6898` (November 2026); the `BssInfo` row in §4 is with PR #7601 applied |
+| embassy | `embassy-rs/embassy`, `cyw43/src` | main at `bb6ce6898` (November 2026); the `BssInfo` row in §4 is with PR #7601 applied (merged upstream 2026-11-25, after that commit) |
 | linux | Linux `drivers/net/wireless/broadcom/brcm80211/brcmfmac` | a tree at `15bf0c75de` (2026-11-06) |
 | whd | `Infineon/wifi-host-driver`, `whd_wlioctl.h` and `whd_chip.h` | `bd99da7b0`; consulted for the four records where embassy and linux differ |
 | c-driver | `georgerobotics/cyw43-driver` (MIT) | `fa9627e` |
@@ -163,7 +163,7 @@ Fourteen records embassy defines were compared field by field with linux `[sourc
 
 **The `BssInfo` bug.** At `bb6ce6898` embassy's record is packed to 2 bytes and has no padding before
 `ie_length`, where the C record has two bytes. `ie_length` and `snr` are therefore read two bytes
-early. (The C record is also padded at the end to 128 bytes; embassy's is 124.) Fix: embassy PR #7601 (open at the time of writing). On the
+early. (The C record is also padded at the end to 128 bytes; embassy's is 124.) Fix: embassy PR #7601 (merged 2026-11-25). On the
 board, the record's own length minus `ie_offset` equalled `ie_length` rounded up to a multiple of 4
 on 1441 of 1441 sampled scan results with the fix applied.
 
@@ -691,7 +691,7 @@ index (the mask here was set on index 0 only); a fixed channel without the liste
 
 Bluetooth HCI does not use the packet channels. It goes through two 4 KiB ring buffers inside the
 Wi-Fi firmware's RAM, reached by backplane reads and writes. embassy and the pico-sdk agree on every
-item:
+address and on the layout below:
 
 | Address | Use |
 |---|---|
@@ -706,8 +706,40 @@ write), `0x200C` (host read). A record is a 4-byte header (3 bytes of length, no
 type byte, then the HCI type) and a payload padded to a multiple of 4. The pico-sdk source comments
 that the power-up address "is specific to 43012B0"; both drivers use it on the 43439.
 
-A failure mode of this transport on long runs, and a way to recover from it without a reset, is
-described in a comment on embassy issue #7081 (an open issue reporting the same symptom).
+A difference between the two drivers at `bb6ce6898`: pico-sdk's `cybt_mem_read` and
+`cybt_mem_write` end each transfer at a 4 KiB (`0x1000`) address boundary; embassy's SPI-bus `bp_read`
+and `bp_write` (`spi.rs`), beyond their 64-byte chunks, split only at the 32 KiB backplane window.
+embassy PR #7689 (merged 2026-12-08, commit `c7b8dd7bd`) adds the 4 KiB split there.
+
+### A transport failure on long runs (added 2026-12-08)
+
+That PR was written as a candidate fix for a failure discussed in embassy issue #7081 (open on
+2026-12-08). The issue reports both radios stopping. A comment of 2026-11-18 there adds a signature
+(every backplane read returns the same stale word) and a way to recover without resetting the
+microcontroller: power-cycling the radio in place and running its bring-up again. The failure is
+called a wedge below; it is the "bus fault" of the twenty-four-hour run in §7. What this board showed:
+
+- The ring-buffer base read `0x6861c`, so the controller→host ring crosses a 4 KiB page at `0x6a000`,
+  which is host read index 2532 `[board ×2]`.
+- In 24 of 24 wedges with a captured read index (2026-10-28 to 2026-11-28, over many boots and
+  several builds) the index was 4 to 40 bytes past that crossing; 40 bytes is 1% of the ring
+  `[board, 24 events]`.
+- With the PR's two source changes ported onto the board's existing build (embassy main of
+  2026-10-21 with local patches: status word off, wedge detection and the in-place restart), plus
+  two logging additions, no wedge was logged in 168 h. The build without the port and the logging
+  wedged 6 times in the 168 h before. Six events is a small baseline `[board ×2 with the change, one
+  168 h period without]`.
+
+Limits: one board. The run used a port of the change, not the merged commit. The 168 h run and the
+168 h before it ran a passive Bluetooth scan, back-to-back passive Wi-Fi scans, and an open access
+point with monitor mode on; most of the 24 wedges were captured before the access point and monitor
+mode were added on 2026-11-22. The 168 h are two boots (141 h and 27 h logged, 167.7 h in all): the
+PC that powers and logs the board was power-cycled on 2026-12-05, and the last 21 minutes before that
+are unlogged, so a wedge then would have been missed. The base address was read on those two boots
+only and is assumed the same on the earlier boots where the 24 wedges were captured. The ring crossed
+that page about 1,600 times an hour by a rough estimate from record lengths, so if the crossing is
+involved it is not sufficient on its own; what else is needed was not found here. Whether the failure
+first reported in the issue, on a different workload, is the same one was not tested.
 
 ## 10. Bring-up order `[source]`, simplified
 
@@ -739,6 +771,9 @@ function to become ready, interrupt enables) are left out. Read `runner.rs` for 
 - Whether any configuration keeps action-frame events (59 / 75) coming (see the untried list in §8).
 - Whether the device can be kept from transmitting in the listen state.
 - Whether events above code 127 can be enabled, given the 16-byte mask read-back.
+- What, besides a transfer crossing a 4 KiB page of the Bluetooth ring, is needed for the transport
+  failure of §9; whether the ring base is the same on every boot of this firmware build; and whether
+  the merged change, rather than a port of it, holds on a second board.
 - All of the above on a second board, on a Pico W (RP2040), and on the 7.95.49 build (only the
   burst and pool figures have been measured on 7.95.49 and 7.95.75, once each; §7).
 
