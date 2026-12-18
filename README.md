@@ -727,9 +727,9 @@ embassy PR #7689 (commit `223561b25`, merged 2026-12-08 in `c7b8dd7bd`) adds the
 
 That PR was written as a candidate fix for a failure discussed in embassy issue #7081 (open on 2026-12-08), in
 which both radios stop. This board showed a failure of that kind, called a wedge below (both radios silent, every
-backplane read observed returning stale data); it is the "bus fault" of the twenty-four-hour run in §7. Whether the failure
-first reported in the issue, on a different workload, is the same one was not tested. The full account, with its
-evidence and limits, is [wedge.md](wedge.md); in short, on this one board:
+backplane read observed returning stale data); it is the "bus fault" of the twenty-four-hour run in §7. Whether the
+failure first reported in the issue, on a different workload, is the same one was not tested. The full account,
+with its evidence and limits, is [wedge.md](wedge.md); in short, on this one board:
 
 - In a reproducer built with the 4 KiB split turned off on purpose, the failure starts with one backplane read
   that crosses a 4 KiB boundary inside the radio: correct data up to the boundary (in 15 of 26 dumps, up to one
@@ -752,19 +752,18 @@ evidence and limits, is [wedge.md](wedge.md); in short, on this one board:
   load on 2026-11-22, so the test's monitor-off arm, which also had scans off, does not show that a radio with
   monitor mode off avoids the failure (wedge.md §2, §9).
 
-**Corrections to this subsection's 2026-12-08 version.** It gave the signature as "every backplane read returns
-the same stale word"; that is the state after the failure has begun, not its start (wedge.md §1, §5). It said that
-if the crossing is involved, it "is not sufficient on its own; what else is needed was not found here". The first
-part still holds: deliberately crossing reads failed about once in 30,000 to 53,000 under the reproducer's load
-(monitor mode on and continuous scans; recorded for one of the three runs behind that range, assumed for the
-other two), but none failed
-in 64.5 M (protected repeats included) with monitor mode and scans both off (post hoc;
-wedge.md §5, §6). What else is needed is now partly known (wedge.md §6). It reported the in-place restart from the
-issue's comment as a way to recover; on the build then in use, detection missed wedges whose stale word has bit 5
-clear, which needed a change to the driver's check (wedge.md §4). It said the ring base was read on two boots
-only; it read `0x6861c` on 37 of 37 boots that printed it, through 2026-12-16, but the boots where the 24 wedges
-were captured did not print it, so it is still assumed there (wedge.md §2). The 168 h count stands (two boots,
-21 minutes unlogged) and is now part of a 309.9 h count over two split builds (wedge.md §3).
+**Corrections to this subsection's 2026-12-08 version.** It gave the signature as "every backplane read returns the
+same stale word"; that is the state after the failure has begun, not its start (wedge.md §1, §5). It said that if
+the crossing is involved, it "is not sufficient on its own; what else is needed was not found here". The first part
+still holds: deliberately crossing reads failed about once in 30,000 to 53,000 under the reproducer's load (monitor
+mode on and continuous scans; recorded for one of the three runs behind that range, assumed for the other two), but
+none failed in 64.5 M (protected repeats included) with monitor mode and scans both off (post hoc; wedge.md §5,
+§6). What else is needed is now partly known (wedge.md §6). It reported the in-place restart from the issue's
+comment as a way to recover; on the build then in use, detection missed wedges whose stale word has bit 5 clear,
+which needed a change to the driver's check (wedge.md §4). It said the ring base was read on two boots only; it
+read `0x6861c` on 37 of 37 boots that printed it, through 2026-12-16, but the boots where the 24 wedges were
+captured did not print it, so it is still assumed there (wedge.md §2). The 168 h count stands (two boots, 21
+minutes unlogged) and is now part of a 309.9 h count over two split builds (wedge.md §3).
 
 ## 10. Bring-up order `[source]`, simplified
 
