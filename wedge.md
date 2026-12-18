@@ -55,7 +55,7 @@ registered words. The run records themselves (registrations, scorer output, reco
 investigation log, which is not published; the numbers here are copied from it, so readers cannot check the
 registrations or the recounts independently.
 
-**Terms.** *Wedge*: the failed state, in which every backplane read returns stale data and both radios stop. *Backplane*: the radio's internal address space, reached from the host through a 32 KiB window over
+**Terms.** *Wedge*: the failed state, in which every backplane read observed returns stale data and both radios stop. *Backplane*: the radio's internal address space, reached from the host through a 32 KiB window over
 gSPI function 1. *F2*: gSPI function 2, the data channel that carries frames and commands. *Ring*: Bluetooth's
 4 KiB controller-to-host buffer in radio RAM; *IN* is the radio's write index into it, which the host reads. *GET
 kinds* A, C, L, S: four read-only "get" commands (ioctls) the tests sent before each batch of test reads, each with
@@ -288,7 +288,7 @@ registered NOT SEEN and was voided for that reason before v7.
 Not everything went as expected. v6's 8-byte reads gave 1 hit where ~10 were expected (UNCLEAR). In v7 the
 32-byte question came out "anything else": two fixed places (k 4 and k 16, k being the bytes before the boundary
 at which the read starts) occurred, another (k 28) gave 0 in 283,985, and
-the one hit counted there was the ring's own read above; the author's registered expectations were wrong on P40
+the one hit counted there was the ring's own read above; the registered expectations were wrong on P40
 and on k 16 `[registered]`.
 
 ## 6. When the hazard is high
@@ -519,9 +519,10 @@ received traffic or another effect of the mode), without saying where. None of t
   Every recount agreed with its scorer on every registered word it was given, except v12 T0, whose rule its brief
   omitted (the ratio agreed).
 - **Who did what.** An AI assistant (Claude, Anthropic), working with the author, drafted the test designs,
-  firmware changes, scorers, analyses and this report, and operated most runs (flashing, monitoring, scoring). The
-  author set the goals and approved designs and registrations: some runs one by one, and from v8 to v13 under a
-  standing go-ahead to run registered tests on this board, with the choice of test left to the assistant. The cold
+  firmware changes, scorers, analyses and this report, and operated the test runs (flashing, monitoring, scoring).
+  The author set the goals. Under a standing go-ahead given during v7, the assistant chose, registered and ran v8 to
+  v10 without separate approval; from v11 on the author asked for or approved each design, and approved v14's
+  registration and flash individually. The cold
   reviewers, the second analysts of the recounts and the agent that surveyed pico-sdk's source were fresh Claude
   instances with no part in the work under review; that limits how independent they are, since they share the
   assistant's model family. Drafts of this report were also reviewed against the evidence by a panel of models from
@@ -532,9 +533,10 @@ received traffic or another effect of the mode), without saying where. None of t
 
 ## Appendix B. Runs
 
-Arm and question names in the table: L*n*, reads of *n* bytes; P*xx*, reads across the boundary at `0x`*xx*`000`;
-F*n*k*m*, *n*-byte reads at one fixed place, starting *m* bytes before the boundary; T*n*, R*n*, V, the registered
-questions of each run, described in the sections cited.
+Names in the table: L*n*, reads of *n* bytes (v6); P69 and P40, reads across the boundaries at `0x69000` and
+`0x40000` (v6); F*n*k*m*, *n*-byte reads at one fixed place starting *m* bytes before the boundary (v7); P1–P3,
+PRE-REG B's predictions (§4); W1, v5's word for command and data matching the driver's record (§5); T*n*, R*n*, V,
+the registered questions of v8–v14 (§6, §7, Appendix D).
 
 | Run | Date (UTC) | What it tested | Registered words |
 |---|---|---|---|
@@ -560,8 +562,7 @@ questions of each run, described in the sections cited.
 
 ## Appendix C. Public sources cited
 
-embassy-rs/embassy: PR #7689 (4 KiB split; commit `223561b25`, merged 2026-12-08 in `c7b8dd7bd`), PR #7715 (F1 response delay; merged 2026-12-03 as `98f1783a7`), upstream commits
-`223561b25` and `98f1783a7` (16-byte F1 response delay), main at `8b3dfe71a` for §4; issue #7081. raspberrypi/pico-sdk: PR #1362 (the split for Bluetooth ring transfers), PR #3027 (open).
+embassy-rs/embassy: PR #7689 (4 KiB split; commit `223561b25`, merged 2026-12-08 in `c7b8dd7bd`), PR #7715 (F1 response delay; merged 2026-12-03 as `98f1783a7`), main at `8b3dfe71a` for §4; issue #7081. raspberrypi/pico-sdk: PR #1362 (the split for Bluetooth ring transfers), PR #3027 (open).
 georgerobotics/cyw43-driver #77 (the response delay, with #1362). Infineon/ifx-backports `bt_shared_sdio.c:223`.
 Infineon CYW43439 datasheet 002-30348, Table 5 (gSPI status bits). Arm IHI 0022 Issue L, *AMBA AXI Protocol
 Specification*, §A3.1 "Transaction request" (p. 43; restated in §A3.1.2 "Length attribute", p. 44, and §A3.1.3

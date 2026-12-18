@@ -14,7 +14,7 @@ proof), how to recover in place with a local driver patch, and when the hazard i
 and labelled post-hoc analysis. §9 below summarises it.
 
 **Authorship.** Parts of these notes, including §9's 2026-12-18 text and wedge.md, were drafted with an AI assistant
-(Claude); wedge.md Appendix A says who did what.
+(Claude); for the wedge work, wedge.md Appendix A says who did what.
 
 ## How to read this
 
@@ -654,10 +654,10 @@ prevent the stall.
   recovered in place in about 0.8 s with the access point and monitor set up again. An earlier
   version of the test firmware without them had 2 such faults in its longest run, 31 hours; 2 in 24
   hours cannot be told apart from that (one run each, on different versions), so this run does not show the arrangement adding restarts,
-  and is too short to show that it does not. (A later randomised test with the 4 KiB split turned off on purpose
-  and scans off, a different question, found that switching monitor mode on raises the chance of this fault for
-  reads that cross a 4 KiB boundary: §9 and wedge.md §6. The 0.8 s here is the restart itself; "about 2 s" in §9
-  is until the radios are back.)
+  and is too short to show that it does not. (A later randomised test, a different question, with the 4 KiB split
+  turned off on purpose and scans off, found that switching monitor mode on raised the chance that a segment of
+  boundary-crossing reads that survives its first 5 s ends in this fault, in at least some segments: §9 and
+  wedge.md §6. §9's "about 2 s" was measured on other builds, until the radios were back.)
   Over the 24 hours monitor delivered 585,615 beacons and the scans reported 585,622 results (two
   separate counters), which suggests the beacons monitor delivers are those of the scans, heard on
   the channels the radio visits while scanning; that was not checked further.
@@ -727,7 +727,7 @@ embassy PR #7689 (commit `223561b25`, merged 2026-12-08 in `c7b8dd7bd`) adds the
 
 That PR was written as a candidate fix for a failure discussed in embassy issue #7081 (open on 2026-12-08), in
 which both radios stop. This board showed a failure of that kind, called a wedge below (both radios silent, every
-backplane read returning stale data); it is the "bus fault" of the twenty-four-hour run in §7. Whether the failure
+backplane read observed returning stale data); it is the "bus fault" of the twenty-four-hour run in §7. Whether the failure
 first reported in the issue, on a different workload, is the same one was not tested. The full account, with its
 evidence and limits, is [wedge.md](wedge.md); in short, on this one board:
 
@@ -748,14 +748,17 @@ evidence and limits, is [wedge.md](wedge.md); in short, on this one board:
   (an association) and in a window after a command. In a randomised test with scans off, switching monitor mode
   on raised the chance that a segment of crossing reads that survives its first 5 s ends in a failure, in at least
   some segments; received traffic was not separated from other effects of the mode (wedge.md §6). Most of the 24
-  natural wedges above were captured before monitor mode was in use (before 2026-11-22), so v14's monitor-off
-  arm, which also had scans off, does not show that monitor mode off is safe (wedge.md §2, §9).
+  natural wedges above were captured before the access point and monitor mode were added to the board's regular
+  load on 2026-11-22, so the test's monitor-off arm, which also had scans off, does not show that a radio with
+  monitor mode off avoids the failure (wedge.md §2, §9).
 
 **Corrections to this subsection's 2026-12-08 version.** It gave the signature as "every backplane read returns
 the same stale word"; that is the state after the failure has begun, not its start (wedge.md §1, §5). It said that
 if the crossing is involved, it "is not sufficient on its own; what else is needed was not found here". The first
-part still holds: deliberately crossing reads failed about once in 30,000 to 53,000 under the load tested
-(monitor mode on, continuous scans), but none failed in 64.5 M with monitor mode and scans both off (post hoc;
+part still holds: deliberately crossing reads failed about once in 30,000 to 53,000 under the reproducer's load
+(monitor mode on and continuous scans; recorded for one of the three runs behind that range, assumed for the
+other two), but none failed
+in 64.5 M (protected repeats included) with monitor mode and scans both off (post hoc;
 wedge.md §5, §6). What else is needed is now partly known (wedge.md §6). It reported the in-place restart from the
 issue's comment as a way to recover; on the build then in use, detection missed wedges whose stale word has bit 5
 clear, which needed a change to the driver's check (wedge.md §4). It said the ring base was read on two boots
