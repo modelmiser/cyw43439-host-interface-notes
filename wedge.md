@@ -4,7 +4,7 @@ One Pico 2 W ran a Bluetooth and Wi-Fi logger for several weeks. About once a da
 This report describes that failure: what it looks like, where it starts, what was seen with a fix in place, how
 to recover from it, and what this board showed about when it happens. It is the long form of §9 of the
 host-interface notes in this repository ([README.md](README.md), the subsection "A transport failure on long runs",
-added 2026-12-08), which it extends and in places corrects.
+added 2026-12-08); the 2026-12-08 version of that subsection is corrected there.
 
 The short version:
 
@@ -24,8 +24,8 @@ The short version:
   arriving. In a randomised test (v14), switching monitor mode on raised the
   chance that a segment of crossing test reads that survives its first 5 s ends in a failure, in at least some
   segments: of 389 tested pairs, 376 failed in the monitor-on segment only and none in the monitor-off segment only
-  (registered word RAISES). With monitor mode off, no crossing test read failed in 64.5 M; with it on, about 1 in
-  24,500 did (post hoc). v14 does not test the per-read association above, and it does
+  (registered word RAISES). With scans off throughout, no crossing test read failed in 64.5 M with monitor mode off;
+  with it on, about 1 in 24,500 did (post hoc). v14 does not test the per-read association above, and it does
   not separate received traffic from other effects of switching monitor mode.
 - The radio can be restarted in place in about 2 s without resetting the
   microcontroller (5 of 5 natural wedges, 12 of 12 reproduced). In the reproducer some wedges needed the driver to
@@ -41,7 +41,7 @@ come from pre-registered tests, so this report uses a finer scheme:
 | Label | Meaning |
 |---|---|
 | `[registered]` | Design, counting rule and verdict words committed before the run; the word follows from that rule (from v9 on, printed by a scorer frozen and hash-pinned at registration). |
-| `[registered, recount]` | As above, and a second analyst, given only the frozen rules and the raw log in an isolated copy, recomputed the numbers with their own code and reached the same word. |
+| `[registered, recount]` | As above, and a second analyst (a fresh AI instance; Appendix A), given only the frozen rules and the raw log in an isolated copy, recomputed the numbers with their own code and reached the same word. |
 | `[registered, printed]` | Stated in advance as a number to print, with no verdict word attached. |
 | `[post hoc]` | Found after looking at the data; a lead, not a test result. |
 | `[bench]` | Measured on a short bench run that was not a registered test. |
@@ -52,9 +52,10 @@ come from pre-registered tests, so this report uses a finer scheme:
 
 Runs are named `v1`…`v14` (the crossing-read tests; phase 0b is v14's gate) or by firmware version; Appendix B lists them, with their
 registered words. The run records themselves (registrations, scorer output, recount reports) are in the author's
-investigation log, which is not published; the numbers here are copied from it.
+investigation log, which is not published; the numbers here are copied from it, so readers cannot check the
+registrations or the recounts independently.
 
-**Terms.** *Backplane*: the radio's internal address space, reached from the host through a 32 KiB window over
+**Terms.** *Wedge*: the failed state, in which every backplane read returns stale data and both radios stop. *Backplane*: the radio's internal address space, reached from the host through a 32 KiB window over
 gSPI function 1. *F2*: gSPI function 2, the data channel that carries frames and commands. *Ring*: Bluetooth's
 4 KiB controller-to-host buffer in radio RAM; *IN* is the radio's write index into it, which the host reads. *GET
 kinds* A, C, L, S: four read-only "get" commands (ioctls) the tests sent before each batch of test reads, each with
@@ -81,7 +82,7 @@ PR #7689, merged in `c7b8dd7bd`), each transfer is capped at the bytes left in i
 4 KiB divides the 32 KiB window, that also keeps the window edge. So on those paths no single transfer contains a
 4 KiB boundary `[source]`. Other callers were not audited. pico-sdk's Bluetooth ring transfers (`cybt_mem_read`,
 `cybt_mem_write`) split the same way since PR #1362, as reported by a survey of its published source made for this
-work by an AI agent (three of its quotes checked against the source) `[source]`. Everything in the reproducer sections below was measured with that split turned off on purpose. The
+work by an AI agent (three of its quotes spot-checked) `[source]`. Everything in the reproducer sections below was measured with that split turned off on purpose. The
 results say how the failure works; they are not a reason to drop the split.
 
 ## 1. Symptom and signature
@@ -117,10 +118,11 @@ the ring itself straddles a boundary: its read window `0x6961c..0x6a61c` crosses
 
 - In 24 of 24 independently captured wedges with a known read index (2026-10-28 to 2026-11-28), the index was 4 to
   40 bytes past that crossing (2536..2572), consistent with the read that had just happened being one that
-  spanned `0x6a000` (no record of that read itself was captured) `[board ×24]`. A 40-byte window is about 1 % of the ring. (An earlier count of "28 of 28" included four repeats:
+  spanned `0x6a000` (no record of that read itself was captured) `[board ×24]`. Most of the 24 were captured before
+  the access point and monitor mode were added to the board's load on 2026-11-22. A 40-byte window is about 1 % of the ring. (An earlier count of "28 of 28" included four repeats:
   five wedges on one boot of one build print the same first capture.)
 - The base read `0x6861c` on 37 of 37 boots that print it (builds since 2026-11-29, through 2026-12-16; count:
-  `grep -c BTBASE` over the daily logs 2026-11-29..12-16, 37 lines, all `6861c`, the same with or without `-a`;
+  `grep -c BTBASE` over the board's daily logs 2026-11-29..12-16, 37 lines, all `6861c`, the same with or without `-a`;
   35 through 12-15, and the two on 12-16 are the 06:08 UTC restore boot of 0.3.43 and the 07:01 UTC boot of the
   phase 0b test build 0.3.59) `[board ×37]`. The boots where the 24 wedges were captured did not print it; it is assumed the same there.
 - The ring crossed that boundary roughly 1,600 times an hour (an estimate from record lengths), about one wedge per
@@ -190,18 +192,18 @@ in 309.9 h with the split on `[board, count]`.
 |---|---|---|
 | Turning the driver's gSPI status word off (the change proposed first in embassy issue #7081, open on 2026-12-08) | 5 wedges in 10.1 days before, 6 in 8.2 days after: not distinguishable | `[board ×11]` |
 | A recovery ladder before a restart: clear the interrupt, reset the backplane window, a KSO wake, a Bluetooth wake request | every rung failed on 13 of 13 wedges | `[board ×13]` |
-| Raising the F1 response delay from 4 to 16 bytes (embassy #7715) | its author reports 2 of 3 runs still wedged at 16 bytes without the split, and that 16 stops "data not available" on healthy reads `[source]`. Not tested here (upstream embassy already uses 16 bytes, `98f1783a7`, so this is also "old vs current upstream"). | `[source]` |
+| Raising the F1 response delay from 4 to 16 bytes (embassy PR #7715) | its author reports 2 of 3 runs still wedged at 16 bytes without the split, and that 16 stops "data not available" on healthy reads `[source]`. Not tested here (upstream embassy already uses 16 bytes, `98f1783a7`, so this is also "old vs current upstream"). | `[source]` |
 
 ## 4. Recovery: restarting the radio in place
 
 Before the in-place restart (below), the application's watchdog ended every recorded wedge by resetting the whole
 board; the radios were deaf for about
-40 s each time (HELLO 40–43 s after the first wedge line, on nine wedges) `[board ×9]`.
+40 s each time (the application's start-up line, HELLO, 40–43 s after the first wedge line, on nine wedges) `[board ×9]`.
 
 **In-place restart** (firmware 0.3.7): after 32 consecutive failed checks, the driver drives `WL_REG_ON` low for
 20 ms and re-runs its own bring-up (gSPI setup, Wi-Fi image and board settings, Bluetooth patch, ring pointers),
 without resetting the microcontroller. Registered predictions (PRE-REG B, 2026-11-11) were met on the five real
-wedges that followed: the restart succeeded every time (`REINIT ok` 808–813 ms), no watchdog reset, radios back
+wedges that followed: the restart succeeded every time (the restart's log line `REINIT ok` after 808–813 ms), no watchdog reset, radios back
 within about 2 s, wedge rate unchanged `[registered]` (5 of 5).
 
 **A detection gap.** On builds before 0.3.43 (the entry test before v4's change), the
@@ -284,7 +286,8 @@ one transfer on the paths read, because they never let one transfer run past the
 registered NOT SEEN and was voided for that reason before v7.
 
 Not everything went as expected. v6's 8-byte reads gave 1 hit where ~10 were expected (UNCLEAR). In v7 the
-32-byte question came out "anything else": two fixed places (k 4 and k 16) occurred, another (k 28) gave 0 in 283,985, and
+32-byte question came out "anything else": two fixed places (k 4 and k 16, k being the bytes before the boundary
+at which the read starts) occurred, another (k 28) gave 0 in 283,985, and
 the one hit counted there was the ring's own read above; the author's registered expectations were wrong on P40
 and on k 16 `[registered]`.
 
@@ -363,7 +366,7 @@ Printed beside them: BUSY 21.1 frames per second of test reading, QUIET 0; BUSY 
 `[registered, printed]`. The author then accepted `BWV TIME` as the end line, as for v10
 (a recorded deviation, decided after the NOT VALID read-out had already printed m-hat 1.99, so knowing it would read
 POWER OK; no read-out prints hits by arm). One exposure is disclosed in v14's registration: on 2026-12-16 between
-07:02 and 07:07 UTC, before that acceptance, an operator liveness check printed the raw lines of phase 0b's
+07:02 and 07:07 UTC, before that acceptance, a liveness check by the operator (the AI assistant) printed the raw lines of phase 0b's
 segments 0–2, showing their hits (segment 0, BUSY, ended on a hit; segment 1, QUIET, had none; segment 2, BUSY,
 restarted); later checks counted lines and boots only. Re-read with `BWV TIME` as the end, phase 0b is VALID (lost share
 0.0000); DELIVERY FLOWS (no stall line; no run of three consecutive BUSY segments, ended without a restart, each followed
@@ -476,6 +479,8 @@ received traffic or another effect of the mode), without saying where. None of t
   Whether received traffic does it, and through which part (receive processing, delivery, host draining), or
   whether another effect of the mode does, is not separated. The post-command window's mechanism is a post-hoc
   reading.
+- Most natural wedges counted here were captured before monitor mode was in use (§2), and v14's monitor-off arm
+  also had scans off, so v14 does not show that a radio with monitor mode off avoids the failure.
 - The per-read rates (v1–v13) were measured under the `ap-soak` load (monitor mode on, continuous scans), as
   recorded for v1–v3 and v10–v13; for v4–v9 that load is assumed, not recorded. They do not describe a radio with
   monitor mode off (v14: none in 64.5 M) or with scans off (v14 monitor on: about 1 in 24,500).
@@ -503,26 +508,33 @@ received traffic or another effect of the mode), without saying where. None of t
   before the flash (one exception: the split port's registration was written 4 minutes after its flash, because it
   needed the ring base the new firmware printed, and before any result) and never edited afterwards; corrections
   are added beside it.
-- **Cold reviews.** Each design was reviewed by fresh reviewers with no part in writing it, usually by
+- **Cold reviews.** Each design was reviewed by fresh AI reviewers (see Who did what) with no part in writing it, usually by
   re-simulating the design against planted faults, until a round found nothing that needed a design change.
   Results were reviewed the same way before anything was posted.
 - **Scorers with self-tests.** From v9 on, the scorer is a program written and frozen before the run, pinned by
   hash at registration, and shown to fail on planted faults in synthetic logs.
 - **Second counts.** v8 was recomputed by a second analyst who was not fully blind. From v9 on (not v10), a second
-  analyst received only the frozen rule text, the source files that define the log lines, and a copy of the raw log,
+  analyst (a fresh Claude instance) received only the frozen rule text, the source files that define the log lines, and a copy of the raw log,
   in an isolated folder, and recomputed every number with their own code before the scorer's result was committed.
   Every recount agreed with its scorer on every registered word it was given, except v12 T0, whose rule its brief
   omitted (the ratio agreed).
-- **Who did what.** The test designs, firmware changes, scorers and this report were drafted with an AI assistant
-  (Claude, Anthropic) working with the author, who approved each design, flash and registration. The cold reviewers,
-  the second analysts of the recounts and the agent that surveyed pico-sdk's source were fresh Claude instances with
-  no part in the work under review; that limits how independent they are, since they share the assistant's model
-  family. This report was also reviewed against its evidence by a panel of models from other families (GPT, Grok,
-  Gemini) beside Claude, in five rounds on its drafts; each finding was checked at the source before any change.
+- **Who did what.** An AI assistant (Claude, Anthropic), working with the author, drafted the test designs,
+  firmware changes, scorers, analyses and this report, and operated most runs (flashing, monitoring, scoring). The
+  author set the goals and approved designs and registrations: some runs one by one, and from v8 to v13 under a
+  standing go-ahead to run registered tests on this board, with the choice of test left to the assistant. The cold
+  reviewers, the second analysts of the recounts and the agent that surveyed pico-sdk's source were fresh Claude
+  instances with no part in the work under review; that limits how independent they are, since they share the
+  assistant's model family. Drafts of this report were also reviewed against the evidence by a panel of models from
+  other families (GPT, Grok, Gemini) beside Claude, in several rounds; the assistant checked each finding at the
+  source before changing the text.
 - **Randomisation inside the run.** v8 on draw each test read's place and kind from a seeded hash; v13 draws the
   arm per command; v14 draws the arm order within each pair of segments. The scorer checks the draw from the log.
 
 ## Appendix B. Runs
+
+Arm and question names in the table: L*n*, reads of *n* bytes; P*xx*, reads across the boundary at `0x`*xx*`000`;
+F*n*k*m*, *n*-byte reads at one fixed place, starting *m* bytes before the boundary; T*n*, R*n*, V, the registered
+questions of each run, described in the sections cited.
 
 | Run | Date (UTC) | What it tested | Registered words |
 |---|---|---|---|
@@ -548,9 +560,8 @@ received traffic or another effect of the mode), without saying where. None of t
 
 ## Appendix C. Public sources cited
 
-embassy-rs/embassy: PR #7689 (4 KiB split; commit `223561b25`, merged 2026-12-08 in `c7b8dd7bd`), PR #7715 (F1 response delay), upstream commits
-`223561b25` and `98f1783a7` (16-byte F1 response delay), main at `8b3dfe71a` for §4; issue #7081 (dated mention
-only). raspberrypi/pico-sdk: PR #1362 (the split for Bluetooth ring transfers), PR #3027 (open).
+embassy-rs/embassy: PR #7689 (4 KiB split; commit `223561b25`, merged 2026-12-08 in `c7b8dd7bd`), PR #7715 (F1 response delay; merged 2026-12-03 as `98f1783a7`), upstream commits
+`223561b25` and `98f1783a7` (16-byte F1 response delay), main at `8b3dfe71a` for §4; issue #7081. raspberrypi/pico-sdk: PR #1362 (the split for Bluetooth ring transfers), PR #3027 (open).
 georgerobotics/cyw43-driver #77 (the response delay, with #1362). Infineon/ifx-backports `bt_shared_sdio.c:223`.
 Infineon CYW43439 datasheet 002-30348, Table 5 (gSPI status bits). Arm IHI 0022 Issue L, *AMBA AXI Protocol
 Specification*, §A3.1 "Transaction request" (p. 43; restated in §A3.1.2 "Length attribute", p. 44, and §A3.1.3

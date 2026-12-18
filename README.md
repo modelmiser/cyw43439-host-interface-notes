@@ -8,9 +8,13 @@ what one board did when asked for things the driver does not use: monitor mode, 
 listen state, and the events that carry received management frames.
 
 A second report, [wedge.md](wedge.md) ("A 4 KiB transfer fault on the CYW43439 gSPI backplane"), covers a
-transport failure that stopped both radios about once a day on this board: where it starts (a backplane read
-that crosses a 4 KiB boundary), what was seen with the 4 KiB split in place, how to recover in place, and when the
-hazard is high, from pre-registered tests. §9 below summarises it.
+transport failure that stopped both radios about once a day on this board: where it starts in a reproducer (a
+backplane read that crosses a 4 KiB boundary), what one board showed with the 4 KiB split in place (a count, not
+proof), how to recover in place with a local driver patch, and when the hazard is high, from pre-registered tests
+and labelled post-hoc analysis. §9 below summarises it.
+
+**Authorship.** Parts of these notes, including §9's 2026-12-18 text and wedge.md, were drafted with an AI assistant
+(Claude); wedge.md Appendix A says who did what.
 
 ## How to read this
 
@@ -650,7 +654,10 @@ prevent the stall.
   recovered in place in about 0.8 s with the access point and monitor set up again. An earlier
   version of the test firmware without them had 2 such faults in its longest run, 31 hours; 2 in 24
   hours cannot be told apart from that (one run each, on different versions), so this run does not show the arrangement adding restarts,
-  and is too short to show that it does not.
+  and is too short to show that it does not. (A later randomised test with the 4 KiB split turned off on purpose
+  and scans off, a different question, found that switching monitor mode on raises the chance of this fault for
+  reads that cross a 4 KiB boundary: §9 and wedge.md §6. The 0.8 s here is the restart itself; "about 2 s" in §9
+  is until the radios are back.)
   Over the 24 hours monitor delivered 585,615 beacons and the scans reported 585,622 results (two
   separate counters), which suggests the beacons monitor delivers are those of the scans, heard on
   the channels the radio visits while scanning; that was not checked further.
@@ -719,31 +726,42 @@ embassy PR #7689 (commit `223561b25`, merged 2026-12-08 in `c7b8dd7bd`) adds the
 ### A transport failure on long runs (added 2026-12-08; rewritten 2026-12-18)
 
 That PR was written as a candidate fix for a failure discussed in embassy issue #7081 (open on 2026-12-08), in
-which both radios stop. It is the "bus fault" of the twenty-four-hour run in §7. The full account, with its
+which both radios stop. This board showed a failure of that kind, called a wedge below (both radios silent, every
+backplane read returning stale data); it is the "bus fault" of the twenty-four-hour run in §7. Whether the failure
+first reported in the issue, on a different workload, is the same one was not tested. The full account, with its
 evidence and limits, is [wedge.md](wedge.md); in short, on this one board:
 
-- A backplane read that crosses a 4 KiB boundary inside the radio sometimes returns correct data up to the
-  boundary (or one word before it) and the previous read's words after it, with status bit 0 ("data not
-  available") set; from then on every backplane read observed returns stale data until the radio is restarted.
-  This was reproduced with the split turned off on purpose; natural wedges fit it, but no natural first read was
-  captured (wedge.md §2, §5).
-- With the split ported onto the board's build (and its successor), no failure was seen in 309.9 h, against about one a day before: a
-  count on one board, not proof (wedge.md §3).
-- The radio can be restarted in place in about 2 s without resetting the microcontroller. In the reproducer some
-  wedges were found only once the driver checked for the stale state before trusting the interrupt word
-  (wedge.md §4).
-- With the split off, crossing reads fail far more often while a received frame becomes available during the
-  read, and in a window after a command; in a randomised test, switching monitor mode on raised the chance that a
-  segment of crossing reads ends in a failure (wedge.md §6).
+- In a reproducer built with the 4 KiB split turned off on purpose, the failure starts with one backplane read
+  that crosses a 4 KiB boundary inside the radio: correct data up to the boundary (in 15 of 26 dumps, up to one
+  word before it), then the previous read's words, with status bit 0 ("data not available") set; from then on
+  every backplane read observed returns stale data until the radio is restarted. Natural wedges fit this: in 24 of
+  24 with a captured read index, the Bluetooth ring's index was 4 to 40 bytes past its 4 KiB crossing. No natural
+  wedge's first read was captured (wedge.md §2, §5).
+- With the split ported onto the board's build (the two bulk backplane paths of PR #7689; the merged commit
+  itself was not run), and on its successor build, no failure was seen in 309.9 h, against about one a day
+  before: a count on one board, not proof (wedge.md §3).
+- With a local driver patch, the radio was restarted in place in about 2 s without resetting the microcontroller
+  (5 of 5 natural wedges, 12 of 12 reproduced); in the reproducer some wedges were found only once the driver
+  checked for the stale state before trusting the interrupt word. By source reading, upstream embassy has no
+  detection or recovery in the places read and relies on the split (wedge.md §4).
+- With the split off, crossing reads fail far more often when a received frame becomes available during the read
+  (an association) and in a window after a command. In a randomised test with scans off, switching monitor mode
+  on raised the chance that a segment of crossing reads that survives its first 5 s ends in a failure, in at least
+  some segments; received traffic was not separated from other effects of the mode (wedge.md §6). Most of the 24
+  natural wedges above were captured before monitor mode was in use (before 2026-11-22), so v14's monitor-off
+  arm, which also had scans off, does not show that monitor mode off is safe (wedge.md §2, §9).
 
 **Corrections to this subsection's 2026-12-08 version.** It gave the signature as "every backplane read returns
-the same stale word"; that is the state after the failure has begun, not its start (wedge.md §1, §5). It said a
-crossing "is not sufficient on its own; what else is needed was not found here"; a crossing read alone reproduces
-the failure, about once in 30,000 to 53,000 reads under the load tested (wedge.md §5, §6). It gave in-place
-restart as the way to recover; detection on the build then in use missed wedges whose stale word has bit 5 clear,
-which needed a change to the driver's check (wedge.md §4). It said the ring base was read on two boots only; it
-read `0x6861c` on 37 of 37 boots that printed it, through 2026-12-16 (wedge.md §2). The 168 h count stands and is
-now part of a 309.9 h count over two split builds (wedge.md §3).
+the same stale word"; that is the state after the failure has begun, not its start (wedge.md §1, §5). It said that
+if the crossing is involved, it "is not sufficient on its own; what else is needed was not found here". The first
+part still holds: deliberately crossing reads failed about once in 30,000 to 53,000 under the load tested
+(monitor mode on, continuous scans), but none failed in 64.5 M with monitor mode and scans both off (post hoc;
+wedge.md §5, §6). What else is needed is now partly known (wedge.md §6). It reported the in-place restart from the
+issue's comment as a way to recover; on the build then in use, detection missed wedges whose stale word has bit 5
+clear, which needed a change to the driver's check (wedge.md §4). It said the ring base was read on two boots
+only; it read `0x6861c` on 37 of 37 boots that printed it, through 2026-12-16, but the boots where the 24 wedges
+were captured did not print it, so it is still assumed there (wedge.md §2). The 168 h count stands (two boots,
+21 minutes unlogged) and is now part of a 309.9 h count over two split builds (wedge.md §3).
 
 ## 10. Bring-up order `[source]`, simplified
 
@@ -775,9 +793,10 @@ function to become ready, interrupt enables) are left out. Read `runner.rs` for 
 - Whether any configuration keeps action-frame events (59 / 75) coming (see the untried list in §8).
 - Whether the device can be kept from transmitting in the listen state.
 - Whether events above code 127 can be enabled, given the 16-byte mask read-back.
-- For the transport failure of §9, the questions still open are listed in [wedge.md](wedge.md) §10: among
-  them, whether received traffic itself (rather than another effect of monitor mode) raises the hazard, the
-  16-byte F1 response delay, and the merged upstream split on a long run.
+- For the transport failure of §9, the questions still open are listed in [wedge.md](wedge.md) §9 and §10:
+  among them, whether received traffic itself (rather than another effect of monitor mode) raises the hazard, the
+  16-byte F1 response delay, the merged upstream split on a long run, and the ring base on the boots that did not
+  print it.
 - All of the above on a second board, on a Pico W (RP2040), and on the 7.95.49 build (only the
   burst and pool figures have been measured on 7.95.49 and 7.95.75, once each; §7).
 
