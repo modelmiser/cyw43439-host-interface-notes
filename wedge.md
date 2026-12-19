@@ -136,7 +136,10 @@ read and write at the bytes left in its 4 KiB page (merged 2026-12-08). pico-sdk
 transfers since PR #1362 (2023), described there as "Change from Infineon to fix the BT buffer corruption which
 occurs when making heavy use of BT and WIFI at the same time" `[source]`. The same Infineon change (with
 cyw43-driver #77) also raised the F1 response delay from 4 to 16 bytes `[source]`. The PR's own body reports 5
-wedges in 6 runs without the split and 0 in 6 with it, on a different workload `[source]`. The upstream commit's
+wedges in 6 runs without the split and 0 in 6 with it, on a different workload `[source]`. As of 2026-12-18 the split is in no
+release: the latest release of the `cyw43` crate, 0.7.0 (2026-03-20), predates both it and the 16-byte F1 response
+delay (PR #7715); its SPI bulk paths split transfers at 64 bytes and at the 32 KiB window but not at 4 KiB, and it
+sets a 4-byte delay `[source]`. The upstream commit's
 message describes the failure more strongly than this report does ("while an F2 frame is pending", "until the
 chip is power-cycled"). The second is consistent with §4 (the in-place restart power-cycles the radio). The first,
 a condition on a frame already pending, was not tested as such here. What the host
@@ -192,7 +195,7 @@ in 309.9 h with the split on `[board, count]`.
 |---|---|---|
 | Turning the driver's gSPI status word off (the change proposed first in embassy issue #7081, open on 2026-12-08) | 5 wedges in 10.1 days before, 6 in 8.2 days after: not distinguishable | `[board ×11]` |
 | A recovery ladder before a restart: clear the interrupt, reset the backplane window, a KSO wake, a Bluetooth wake request | every rung failed on 13 of 13 wedges | `[board ×13]` |
-| Raising the F1 response delay from 4 to 16 bytes (embassy PR #7715) | its author reports 2 of 3 runs still wedged at 16 bytes without the split, and that 16 stops "data not available" on healthy reads `[source]`. Not tested here (upstream embassy already uses 16 bytes, `98f1783a7`, so this is also "old vs current upstream"). | `[source]` |
+| Raising the F1 response delay from 4 to 16 bytes (embassy PR #7715) | its author reports 2 of 3 runs still wedged at 16 bytes without the split, and that 16 stops "data not available" on healthy reads `[source]`. Not tested here (upstream main already uses 16 bytes, `98f1783a7` (not in release 0.7.0), so this is also "old vs current upstream"). | `[source]` |
 
 ## 4. Recovery: restarting the radio in place
 
@@ -562,7 +565,7 @@ the registered questions of v8–v14 (§6, §7, Appendix D).
 
 ## Appendix C. Public sources cited
 
-embassy-rs/embassy: PR #7689 (4 KiB split; commit `223561b25`, merged 2026-12-08 in `c7b8dd7bd`), PR #7715 (F1 response delay; merged 2026-12-03 as `98f1783a7`), main at `8b3dfe71a` for §4; issue #7081. raspberrypi/pico-sdk: PR #1362 (the split for Bluetooth ring transfers), PR #3027 (open).
+embassy-rs/embassy: PR #7689 (4 KiB split; commit `223561b25`, merged 2026-12-08 in `c7b8dd7bd`), PR #7715 (F1 response delay; merged 2026-12-03 as `98f1783a7`), main at `8b3dfe71a` for §4; release `cyw43-v0.7.0` (tag commit `84444a19e`, 2026-03-20) for §3; issue #7081. raspberrypi/pico-sdk: PR #1362 (the split for Bluetooth ring transfers), PR #3027 (open).
 georgerobotics/cyw43-driver #77 (the response delay, with #1362). Infineon/ifx-backports `bt_shared_sdio.c:223`.
 Infineon CYW43439 datasheet 002-30348, Table 5 (gSPI status bits). Arm IHI 0022 Issue L, *AMBA AXI Protocol
 Specification*, §A3.1 "Transaction request" (p. 43; restated in §A3.1.2 "Length attribute", p. 44, and §A3.1.3
